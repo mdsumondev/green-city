@@ -1,0 +1,21 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --forest: #174b35;
+  --forest-deep: #103b2a;
+  --leaf: #4f9b61;
+  --cream: #f8f7ef;
+  --soil: #8a6848;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  background-color: var(--cream);
+  color: #17251c;
+}
