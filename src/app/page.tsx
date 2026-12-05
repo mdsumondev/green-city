@@ -12,12 +12,26 @@ export default function Home() {
           <span className="text-xl font-bold text-forest">Green City</span>
           <span className="text-sm text-muted">আমি গাছ</span>
         </div>
-        <Link
-          href="/game"
-          className="rounded-full bg-forest px-5 py-2 text-sm font-semibold text-cream hover:bg-forest-deep"
-        >
-          Play
-        </Link>
+        <nav className="flex items-center gap-2 text-sm font-semibold">
+          <Link href="/map" className="hidden rounded-full border border-forest/20 px-4 py-2 text-forest-deep sm:inline-block">
+            Map
+          </Link>
+          <Link href="/families" className="hidden rounded-full border border-forest/20 px-4 py-2 text-forest-deep sm:inline-block">
+            Families
+          </Link>
+          <Link href="/leaderboard" className="hidden rounded-full border border-forest/20 px-4 py-2 text-forest-deep sm:inline-block">
+            Ranks
+          </Link>
+          <Link href="/profile" className="hidden rounded-full border border-forest/20 px-4 py-2 text-forest-deep sm:inline-block">
+            Profile
+          </Link>
+          <Link
+            href="/game"
+            className="rounded-full bg-forest px-5 py-2 text-sm font-semibold text-cream hover:bg-forest-deep"
+          >
+            Play
+          </Link>
+        </nav>
       </header>
 
       <section className="mx-auto max-w-5xl px-6 py-16 text-center">
@@ -45,6 +59,16 @@ export default function Home() {
             The 3D game world is live — plant, water and grow in your own plot
           </span>
         </div>
+        <p className="mt-5 text-sm text-muted">
+          Explore:{" "}
+          <Link href="/map" className="font-semibold text-forest underline">Bangladesh map</Link>
+          {" · "}
+          <Link href="/families" className="font-semibold text-forest underline">Tree Families</Link>
+          {" · "}
+          <Link href="/leaderboard" className="font-semibold text-forest underline">Leaderboard</Link>
+          {" · "}
+          <Link href="/profile" className="font-semibold text-forest underline">Profile</Link>
+        </p>
       </section>
 
       <section className="mx-auto grid max-w-5xl gap-4 px-6 pb-16 sm:grid-cols-3">

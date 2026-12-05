@@ -14,6 +14,7 @@ import {
   Eye,
   Apple,
   Coins,
+  ListChecks,
   X,
   LogIn,
 } from "lucide-react";
@@ -85,6 +86,7 @@ export function GameClient() {
   const [busy, setBusy] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [panel, setPanel] = useState<PanelKind>(null);
+  const [leftPanelOpen, setLeftPanelOpen] = useState(true);
   const [muted, setMutedState] = useState(isMuted());
   const [night, setNight] = useState(false);
   const [follow, setFollow] = useState(false);
@@ -415,20 +417,31 @@ export function GameClient() {
         onOpenPanel={(p) => setPanel(p)}
       />
 
-      {/* Left panel — desktop; drawer on mobile */}
-      <aside className="absolute left-3 top-20 z-20 hidden w-72 md:block">
-        <Panel title="Missions · Family · Bangladesh" onClose={() => {}}>
-          <LeftPanelContent
-            missions={missions}
-            families={families}
-            regions={regions}
-            weather={weather}
-            stats={stats}
-            onJoinMission={joinMission}
-            onJoinFamily={joinFamily}
-          />
-        </Panel>
-      </aside>
+      {/* Left panel — desktop; collapsible via its X, reopenable from the rail. Drawer on mobile */}
+      {leftPanelOpen ? (
+        <aside className="absolute left-3 top-20 z-20 hidden w-72 md:block">
+          <Panel title="Missions · Family · Bangladesh" onClose={() => setLeftPanelOpen(false)}>
+            <LeftPanelContent
+              missions={missions}
+              families={families}
+              regions={regions}
+              weather={weather}
+              stats={stats}
+              onJoinMission={joinMission}
+              onJoinFamily={joinFamily}
+            />
+          </Panel>
+        </aside>
+      ) : (
+        <button
+          onClick={() => setLeftPanelOpen(true)}
+          aria-label="Show missions, family and Bangladesh panel"
+          title="Show missions, family and Bangladesh panel"
+          className="absolute left-3 top-20 z-20 hidden rounded-full bg-white/90 p-2 shadow md:block"
+        >
+          <ListChecks className="h-4 w-4 text-forest-deep" />
+        </button>
+      )}
 
       {/* Mobile / floating panels */}
       {panel && (
@@ -621,6 +634,15 @@ export function GameClient() {
           <button onClick={() => setPanel("leaderboard")} className="flex shrink-0 items-center gap-1.5 rounded-full bg-white/95 px-3 py-2 text-xs font-semibold text-forest-deep shadow">
             <Leaf className="h-4 w-4 text-forest-fresh" /> Ranks
           </button>
+          <Link href="/map" className="flex shrink-0 items-center gap-1.5 rounded-full bg-white/95 px-3 py-2 text-xs font-semibold text-forest-deep shadow">
+            Map
+          </Link>
+          <Link href="/families" className="flex shrink-0 items-center gap-1.5 rounded-full bg-white/95 px-3 py-2 text-xs font-semibold text-forest-deep shadow">
+            Families
+          </Link>
+          <Link href="/profile" className="flex shrink-0 items-center gap-1.5 rounded-full bg-white/95 px-3 py-2 text-xs font-semibold text-forest-deep shadow">
+            Profile
+          </Link>
           <span className="hidden shrink-0 items-center gap-1 rounded-full bg-forest-deep/80 px-3 py-2 text-xs text-cream sm:flex">
             Level {levelForXp(user.xp)} · {user.xp} XP
           </span>
