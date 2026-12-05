@@ -42,7 +42,7 @@ export default function Home() {
             <Play className="h-5 w-5" /> Start playing
           </Link>
           <span className="rounded-full border border-earth/40 px-5 py-3 text-sm text-earth">
-            Phase 1 — the 3D game world arrives in the next phase
+            The 3D game world is live — plant, water and grow in your own plot
           </span>
         </div>
       </section>
