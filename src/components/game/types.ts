@@ -144,7 +144,29 @@ export type CharAction =
   | "watering"
   | "planting"
   | "treating"
-  | "celebrating";
+  | "celebrating"
+  | "fetching";
+
+/** Settlement stage from living-tree count: desert → camp → village → town → city. */
+export interface SettlementStage {
+  stage: "desert" | "camp" | "village" | "town" | "city";
+  houses: number;
+  villagers: number;
+  hasStall: boolean;
+}
+
+export function settlementStage(livingTrees: number): SettlementStage {
+  if (livingTrees >= 10) return { stage: "city", houses: 3, villagers: 3, hasStall: true };
+  if (livingTrees >= 6) return { stage: "town", houses: 2, villagers: 2, hasStall: true };
+  if (livingTrees >= 3) return { stage: "village", houses: 1, villagers: 1, hasStall: false };
+  if (livingTrees >= 1) return { stage: "camp", houses: 0, villagers: 1, hasStall: false };
+  return { stage: "desert", houses: 0, villagers: 0, hasStall: false };
+}
+
+/** Green % of the land: 50 living trees = a fully green settlement. */
+export function greenPercent(livingTrees: number): number {
+  return Math.min(100, Math.round((livingTrees / 50) * 100));
+}
 
 export interface Plot {
   x: number;

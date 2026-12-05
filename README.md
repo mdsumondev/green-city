@@ -2,11 +2,11 @@
 
 **One Seed. One Tree. One Greener Bangladesh.**
 
-Green City is a 3D multiplayer tree-growing simulation game. Players start
-with a barren piece of land in Bangladesh, plant one seed, water it, protect
-it, and watch it grow — while connecting with other players, forming Tree
-Families, and gradually transforming the whole virtual Bangladesh into a
-green country.
+Green City is a 3D multiplayer tree-growing simulation game. You land in a
+hot, dry desert with a few seeds. Plant them, fetch water from the pond,
+care for them, sell their fruit, and watch the desert turn green — people
+arrive, houses appear, and the settlement becomes a city you name. No login
+is needed: you start instantly as a guest.
 
 This is a real interactive 3D browser game, not a dashboard. The main game
 experience is a genuinely interactive 3D world built with Three.js and
@@ -14,38 +14,43 @@ React Three Fiber.
 
 ## How to play
 
-1. Create an account, or sign in with the demo account below.
-2. You receive a small barren plot and seeds in your inventory.
-3. Click a brown plot, pick a seed, and your character walks over, digs and plants it.
-4. Click a tree to select it, then Water, Fertilize, Inspect, Treat, Prune or Harvest —
-   your character walks to the tree and performs the action.
-5. Trees grow in stages (seed → sprout → seedling → young → growing → mature →
+1. Open the game — you start instantly as a guest, in a desert, with seeds.
+2. Click a dry plot, pick a seed, and your farmer walks over, digs and plants it.
+3. Click a tree, then Water — your farmer first walks to the pond, fills a
+   clay pot, then waters the tree. Fertilize, Inspect, Treat, Prune or
+   Harvest from the same icon menu.
+4. Trees grow in stages (seed → sprout → seedling → young → growing → mature →
    flowering/fruiting) on server time. Growth is never instant: the server decides
    the next stage from timestamps, so trees keep ageing while you are offline.
-6. Neglected trees lose water and nutrition, get sick, and can die. Treat disease
+5. Neglected trees lose water and nutrition, get sick, and can die. Treat disease
    with the right medicine; recovery takes time.
-7. Earn XP and Green Points as your trees stay healthy and grow. Your score rewards
+6. Harvested fruit sells for coins. Spend coins in the shop on more seeds and
+   medicine. Earn XP as your trees stay healthy and grow. Your score rewards
    living healthy trees, not seeds planted and abandoned.
-8. Join or create a Tree Family, climb the leaderboard, and watch your division —
-   then the whole of Bangladesh — turn green on the map.
+7. As living trees grow, the desert turns green, villagers arrive, houses and
+   a fruit stall appear — and at town stage you name your city. Join or create
+   a Tree Family, climb the leaderboard, and watch your division — then the
+   whole of Bangladesh — turn green on the map.
 
-### Demo login
+### Guest play (no login)
 
-No MongoDB is needed to try the game. Sign in with:
+No MongoDB and no account are needed to try the game: opening `/game` creates
+a guest player automatically (starter seeds: mango ×3, guava ×2, fertilizer
+×1, medicine ×1). The guest id is kept in the session cookie and in
+localStorage (`gc_guest_id`). Demo data is in-memory only and resets when the
+server restarts; with MongoDB configured (see below), all game state is
+persistent in MongoDB Atlas.
 
-- Email: `rahima@greencity.demo`
-- Password: `demo1234`
-
-(The same demo account is offered as one tap on the `/game` sign-in screen.
-A second demo player is `tanvir@greencity.demo` / `demo1234`, and
-`admin@greencity.demo` / `demo1234` is the demo admin. Demo data is in-memory
-only and resets when the server restarts.)
+The old demo accounts still exist for testing (`rahima@greencity.demo` /
+`demo1234`, `tanvir@greencity.demo` / `demo1234`,
+`admin@greencity.demo` / `demo1234`) — they are no longer shown in the game.
 
 ## Pages
 
-- `/` — landing page
-- `/game` — the playable 3D world (Three.js / React Three Fiber): your land,
-  character, trees, HUD, shop, missions, families, leaderboard and notifications
+- `/` — redirects straight into `/game` (the game is the screen; no landing page, no navigation)
+- `/game` — the playable 3D world (Three.js / React Three Fiber): your desert
+  land, farmer, trees, pond, HUD, shop, missions, families, leaderboard and
+  notifications — no login required, guest play
 - `/map` — Bangladesh world map: all 8 divisions as a schematic map with live
   green coverage, world-progression stages (Personal Land → Neighbourhood →
   Village → Upazila → District → Division → Bangladesh) and the 0–100%
@@ -99,8 +104,8 @@ Never commit `.env.local` or any real secret. See `.env.example`.
 Deploy from GitHub (`mdsumondev/green-city`, branch `main`) to Vercel.
 Set `MONGODB_URI` and `JWT_SECRET` as sensitive environment variables in
 Vercel (production + preview) and redeploy after changing them. Without
-`MONGODB_URI` the deployed app runs in demo mode (in-memory data, demo
-logins above); with it, all game state is persistent in MongoDB Atlas.
+`MONGODB_URI` the deployed app runs in demo mode (in-memory data, guest play);
+with it, all game state is persistent in MongoDB Atlas.
 
 ## Project status
 
@@ -113,6 +118,10 @@ sound, day/night toggle, WebGL fallback.
 Phase 4: Bangladesh map page, Tree Family / leaderboard / profile pages,
 HUD polish, full build test. All four phases are pushed to GitHub
 (`mdsumondev/green-city`, branch `main`).
+Phase 5: desert-start redesign — guest play with no login, farmer character,
+pond water-fetching, fruit selling for coins, progressive greening, villagers
+and houses arriving as the settlement grows into a nameable city, icon-led
+HUD, root redirects straight into the game.
 
 ## Known gaps
 

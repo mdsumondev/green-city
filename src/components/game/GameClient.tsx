@@ -1,7 +1,6 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Droplets,
@@ -15,11 +14,13 @@ import {
   Apple,
   Coins,
   ListChecks,
-  X,
-  LogIn,
+  Building2,
+  Check,
+  Trophy,
 } from "lucide-react";
 import { Bar, LeaderboardPanel, LeftPanelContent, Panel, TopBar } from "./GameHUD";
 import { Tutorial } from "./Tutorial";
+import { POND_POSITION } from "./GameScene";
 import { sfx, isMuted, setMuted } from "./sound";
 import { DISEASES } from "@/lib/game-engine";
 import type {
@@ -38,11 +39,11 @@ import type {
   Region,
   Weather,
 } from "./types";
-import { apiGet, apiPost, levelForXp, speciesIdFromSeedKey } from "./types";
+import { apiGet, apiPost, greenPercent, levelForXp, speciesIdFromSeedKey } from "./types";
 
 const Scene = dynamic(() => import("./GameScene").then((m) => ({ default: m.GameScene })), { ssr: false });
 
-type PanelKind = "missions" | "family" | "map" | "leaderboard" | "notifications" | "shop" | null;
+type PanelKind = "missions" | "leaderboard" | "notifications" | "shop" | null;
 
 interface Toast {
   id: number;
@@ -51,7 +52,7 @@ interface Toast {
 }
 
 interface PendingAction {
-  kind: "care" | "plant";
+  kind: "care" | "plant" | "fetch";
   action?: CareAction;
   treeId?: string;
   speciesId?: string;
@@ -60,10 +61,14 @@ interface PendingAction {
 
 const OUTFIT_COLORS = ["#2e7d4f", "#3a7bd5", "#b5542e", "#7a4a8a", "#c9a227", "#d94f70"];
 
+/** Coins earned when fruit is harvested and sold. Mirrors HARVEST_GREEN_POINTS in lib/data. */
+const SELL_COINS = 25;
+
 export function GameClient() {
   const [user, setUser] = useState<GameUser | null>(null);
-  const [needAuth, setNeedAuth] = useState(false);
+  const userRef = useRef<GameUser | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [webglOk, setWebglOk] = useState(true);
   const [trees, setTrees] = useState<GameTree[]>([]);
   const [species, setSpecies] = useState<GameSpecies[]>([]);
@@ -91,6 +96,10 @@ export function GameClient() {
   const [night, setNight] = useState(false);
   const [follow, setFollow] = useState(false);
   const [seedPickerOpen, setSeedPickerOpen] = useState(false);
+  const [cityName, setCityName] = useState<string | null>(null);
+  const [cityPromptOpen, setCityPromptOpen] = useState(false);
+  const [cityInput, setCityInput] = useState("");
+  const [cityDismissed, setCityDismissed] = useState(false);
   const toastId = useRef(0);
 
   const toast = useCallback((text: string, kind: "ok" | "error" = "ok") => {
@@ -99,18 +108,24 @@ export function GameClient() {
     window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 4500);
   }, []);
 
+  const setUserBoth = useCallback((u: GameUser | null) => {
+    userRef.current = u;
+    setUser(u);
+  }, []);
+
   const refreshUser = useCallback(async () => {
     try {
       const me = await apiGet<GameUser>("/api/auth/me");
-      setUser(me);
+      setUserBoth(me);
     } catch {
-      /* session expired */
+      /* session expired — guest flow re-creates it on reload */
     }
-  }, []);
+  }, [setUserBoth]);
 
-  const loadWorld = useCallback(async () => {
+  /** Only the player's own trees belong on their land — a guest starts empty. */
+  const loadWorld = useCallback(async (ownerId: string) => {
     const results = await Promise.allSettled([
-      apiGet<GameTree[]>("/api/trees?limit=100"),
+      apiGet<GameTree[]>(`/api/trees?limit=100&ownerId=${ownerId}`),
       apiGet<GameSpecies[]>("/api/species"),
       apiGet<InventoryLine[]>("/api/inventory"),
       apiGet<typeof shop>("/api/shop"),
@@ -124,7 +139,8 @@ export function GameClient() {
     ]);
     const pick = <T,>(i: number, fallback: T): T =>
       results[i].status === "fulfilled" ? (results[i] as PromiseFulfilledResult<T>).value : fallback;
-    setTrees(pick(0, []));
+    const allTrees = pick(0, [] as GameTree[]);
+    setTrees(allTrees.filter((t) => t.ownerId === ownerId));
     setSpecies(pick(1, []));
     setInventory(pick(2, []));
     setShop(pick(3, []));
@@ -137,6 +153,9 @@ export function GameClient() {
     setNotifications(pick(10, []));
   }, []);
 
+  // Guest mode: no login screen. Try the session; if there is none, create a
+  // guest player on the server and keep playing. The guest id is also kept in
+  // localStorage so the client knows who is playing.
   useEffect(() => {
     try {
       const canvas = document.createElement("canvas");
@@ -144,30 +163,72 @@ export function GameClient() {
     } catch {
       setWebglOk(false);
     }
+    try {
+      setCityName(localStorage.getItem("gc_city_name"));
+    } catch {
+      /* ignore */
+    }
     (async () => {
       try {
-        const me = await apiGet<GameUser>("/api/auth/me");
-        setUser(me);
-        await loadWorld();
+        let me: GameUser;
+        try {
+          me = await apiGet<GameUser>("/api/auth/me");
+        } catch {
+          await apiPost("/api/auth/guest", {});
+          me = await apiGet<GameUser>("/api/auth/me");
+        }
+        setUserBoth(me);
+        try {
+          localStorage.setItem("gc_guest_id", me.id);
+        } catch {
+          /* ignore */
+        }
+        await loadWorld(me.id);
       } catch {
-        setNeedAuth(true);
+        setLoadError(true);
       } finally {
         setLoading(false);
       }
     })();
-  }, [loadWorld]);
+  }, [loadWorld, setUserBoth]);
 
   const refreshTrees = useCallback(async () => {
+    const ownerId = userRef.current?.id;
+    if (!ownerId) return;
     try {
-      const list = await apiGet<GameTree[]>("/api/trees?limit=100");
-      setTrees(list);
-      const sel = selectedTree ? list.find((t) => t.id === selectedTree.id) ?? null : null;
+      const list = await apiGet<GameTree[]>(`/api/trees?limit=100&ownerId=${ownerId}`);
+      const mine = list.filter((t) => t.ownerId === ownerId);
+      setTrees(mine);
+      const sel = selectedTree ? mine.find((t) => t.id === selectedTree.id) ?? null : null;
       setSelectedTree(sel);
     } catch {
       /* keep old trees */
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedTree?.id]);
+
+  const livingTrees = trees.filter((t) => t.isAlive).length;
+
+  // When the settlement reaches town stage, ask once for its name.
+  useEffect(() => {
+    if (livingTrees >= 6 && !cityName && !cityDismissed && !cityPromptOpen) {
+      setCityPromptOpen(true);
+    }
+  }, [livingTrees, cityName, cityDismissed, cityPromptOpen]);
+
+  const saveCityName = () => {
+    const name = cityInput.trim().slice(0, 24);
+    if (!name) return;
+    try {
+      localStorage.setItem("gc_city_name", name);
+    } catch {
+      /* ignore */
+    }
+    setCityName(name);
+    setCityPromptOpen(false);
+    sfx.success();
+    toast(`${name} — your city!`);
+  };
 
   const setPendingAction = (p: PendingAction | null) => {
     pendingRef.current = p;
@@ -178,6 +239,22 @@ export function GameClient() {
   const handleArrived = useCallback(async () => {
     const p = pendingRef.current;
     if (!p || busy) return;
+    // Water comes from the pond: fill the pot here, then walk to the tree.
+    if (p.kind === "fetch" && p.action && p.treeId) {
+      setPendingAction(null);
+      setCharAction("fetching");
+      sfx.water();
+      await new Promise((r) => window.setTimeout(r, 900));
+      const tree = trees.find((t) => t.id === p.treeId);
+      if (!tree) {
+        setCharAction("idle");
+        return;
+      }
+      setCharAction("walking");
+      setCharTarget({ x: tree.plantingPosition.x + 1.2, z: tree.plantingPosition.z + 1.2 });
+      setPendingAction({ kind: "care", action: p.action, treeId: p.treeId });
+      return;
+    }
     setPendingAction(null);
     setBusy(true);
     try {
@@ -209,7 +286,7 @@ export function GameClient() {
         if (action === "harvest") sfx.harvest();
         if (action === "treat") sfx.dig();
         await new Promise((r) => window.setTimeout(r, 900));
-        let path = `/api/trees/${p.treeId}/${action}`;
+        const path = `/api/trees/${p.treeId}/${action}`;
         let body: unknown = undefined;
         if (action === "treat") {
           const tree = trees.find((t) => t.id === p.treeId);
@@ -222,7 +299,8 @@ export function GameClient() {
         setCharAction("celebrating");
         if (action !== "inspect") sfx.success();
         const xp = data?.xpEarned;
-        toast(xp ? `${message} (+${xp} XP)` : message);
+        // Harvest = fruit sold for coins.
+        toast(action === "harvest" ? `${message} (+${xp ?? 0} XP · +${SELL_COINS} coins)` : xp ? `${message} (+${xp} XP)` : message);
         if (data?.tree) setSelectedTree(data.tree);
       }
     } catch (e) {
@@ -239,6 +317,12 @@ export function GameClient() {
     if (!selectedTree || busy) return;
     sfx.click();
     setCharAction("walking");
+    if (action === "water") {
+      // First walk to the pond and fetch water.
+      setCharTarget({ x: POND_POSITION.x + 2.5, z: POND_POSITION.z + 2.5 });
+      setPendingAction({ kind: "fetch", action, treeId: selectedTree.id });
+      return;
+    }
     setCharTarget({ x: selectedTree.plantingPosition.x + 1.2, z: selectedTree.plantingPosition.z + 1.2 });
     setPendingAction({ kind: "care", action, treeId: selectedTree.id });
   };
@@ -254,19 +338,6 @@ export function GameClient() {
 
   const seedLines = inventory.filter((l) => l.itemKey.startsWith("seed:") && l.quantity > 0);
   const seedCount = seedLines.reduce((a, l) => a + l.quantity, 0);
-
-  const demoLogin = async () => {
-    try {
-      await apiPost("/api/auth/login", { email: "rahima@greencity.demo", password: "demo1234" });
-      const me = await apiGet<GameUser>("/api/auth/me");
-      setUser(me);
-      setNeedAuth(false);
-      await loadWorld();
-      toast("Welcome back, Rahima! Demo account signed in.");
-    } catch (e) {
-      toast(e instanceof Error ? e.message : "Demo sign-in failed.", "error");
-    }
-  };
 
   const buyItem = async (itemKey: string) => {
     try {
@@ -309,7 +380,7 @@ export function GameClient() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ avatar: { outfitColor: color } }),
       });
-      toast("Outfit colour updated.");
+      toast("Outfit updated.");
     } catch {
       toast("Could not update outfit.", "error");
     }
@@ -317,10 +388,8 @@ export function GameClient() {
 
   if (loading) {
     return (
-      <main className="flex min-h-screen flex-col items-center justify-center bg-forest-deep text-cream">
-        <Sprout className="h-12 w-12 animate-pulse text-forest-fresh" />
-        <p className="mt-4 font-semibold">Growing your world…</p>
-        <p className="mt-1 text-sm text-cream/70">Loading your land, trees and seeds.</p>
+      <main className="flex min-h-screen flex-col items-center justify-center bg-[#e8c88a] text-[#5a4632]">
+        <Sprout className="h-12 w-12 animate-pulse text-forest" />
       </main>
     );
   }
@@ -331,38 +400,23 @@ export function GameClient() {
         <Leaf className="h-12 w-12 text-forest-fresh" />
         <h1 className="mt-4 text-2xl font-bold">3D is not available on this device</h1>
         <p className="mt-2 max-w-md text-cream/80">
-          Green City needs WebGL to render its 3D world. Please try a modern browser (Chrome, Firefox, Safari or Edge) with hardware acceleration enabled.
+          Green City needs WebGL. Please try a modern browser with hardware acceleration enabled.
         </p>
-        <Link href="/" className="mt-6 rounded-full bg-cream px-5 py-2 text-sm font-semibold text-forest-deep">
-          Back to home
-        </Link>
       </main>
     );
   }
 
-  if (needAuth || !user) {
+  if (loadError || !user) {
     return (
-      <main className="flex min-h-screen flex-col items-center justify-center bg-forest-deep px-6 text-center text-cream">
-        <Sprout className="h-12 w-12 text-forest-fresh" />
-        <h1 className="mt-4 text-3xl font-bold">Green City — আমি গাছ</h1>
-        <p className="mt-2 max-w-md text-cream/80">
-          Sign in to plant your first seed and grow your own piece of Bangladesh.
-        </p>
-        <div className="mt-6 flex flex-wrap justify-center gap-3">
-          <button
-            onClick={demoLogin}
-            className="inline-flex items-center gap-2 rounded-full bg-cream px-5 py-2.5 font-semibold text-forest-deep"
-          >
-            <LogIn className="h-4 w-4" /> Play as demo — Rahima
-          </button>
-          <Link href="/login" className="rounded-full border border-cream/50 px-5 py-2.5 font-semibold">
-            Sign in
-          </Link>
-          <Link href="/register" className="rounded-full border border-cream/50 px-5 py-2.5 font-semibold">
-            Create account
-          </Link>
-        </div>
-        <p className="mt-4 text-xs text-cream/60">Demo login: rahima@greencity.demo / demo1234</p>
+      <main className="flex min-h-screen flex-col items-center justify-center bg-[#e8c88a] px-6 text-center text-[#5a4632]">
+        <Sprout className="h-12 w-12 text-forest" />
+        <p className="mt-4 font-semibold">Could not start the game.</p>
+        <button
+          onClick={() => window.location.reload()}
+          className="mt-4 rounded-full bg-forest px-5 py-2.5 font-semibold text-cream"
+        >
+          Try again
+        </button>
       </main>
     );
   }
@@ -370,7 +424,7 @@ export function GameClient() {
   const selectedSpecies = selectedTree?.species ?? species.find((s) => s.id === selectedTree?.speciesId) ?? null;
 
   return (
-    <main className="relative h-[100dvh] w-full overflow-hidden bg-forest-deep">
+    <main className="relative h-[100dvh] w-full overflow-hidden bg-[#e8c88a]">
       <div className="absolute inset-0">
         <Scene
           trees={trees}
@@ -404,6 +458,7 @@ export function GameClient() {
         user={user}
         stats={stats}
         seedCount={seedCount}
+        cityName={cityName}
         muted={muted}
         night={night}
         follow={follow}
@@ -443,11 +498,11 @@ export function GameClient() {
         </button>
       )}
 
-      {/* Mobile / floating panels */}
+      {/* Floating panels — icon buttons only, no page navigation */}
       {panel && (
         <div className="absolute inset-x-2 bottom-28 z-30 sm:inset-x-auto sm:left-3 sm:top-20 sm:bottom-auto sm:w-80">
-          {panel === "missions" || panel === "family" || panel === "map" ? (
-            <Panel title={panel === "missions" ? "Missions" : panel === "family" ? "Tree Families" : "Bangladesh"} onClose={() => setPanel(null)}>
+          {panel === "missions" ? (
+            <Panel title="Missions" onClose={() => setPanel(null)}>
               <LeftPanelContent
                 missions={missions}
                 families={families}
@@ -473,10 +528,10 @@ export function GameClient() {
               ))}
             </Panel>
           ) : (
-            <Panel title="Shop — seeds, medicine & more" onClose={() => setPanel(null)}>
+            <Panel title="Shop" onClose={() => setPanel(null)}>
               <div className="space-y-2 text-sm">
                 <p className="flex items-center gap-1 text-muted">
-                  <Coins className="h-4 w-4" /> You have {user.greenPoints} Green Points
+                  <Coins className="h-4 w-4" /> {user.greenPoints}
                 </p>
                 {shop.map((item) => (
                   <div key={item.itemKey} className="flex items-center justify-between rounded-xl bg-forest-mint p-2.5">
@@ -486,14 +541,14 @@ export function GameClient() {
                     </div>
                     <button
                       onClick={() => buyItem(item.itemKey)}
-                      className="shrink-0 rounded-full bg-forest px-3 py-1 text-xs font-semibold text-cream"
+                      className="flex shrink-0 items-center gap-1 rounded-full bg-forest px-3 py-1 text-xs font-semibold text-cream"
                     >
-                      {item.price} pts
+                      <Coins className="h-3 w-3" /> {item.price}
                     </button>
                   </div>
                 ))}
                 <div>
-                  <p className="mt-3 font-semibold text-forest-deep">Character outfit</p>
+                  <p className="mt-3 font-semibold text-forest-deep">Outfit</p>
                   <div className="mt-1 flex gap-2">
                     {OUTFIT_COLORS.map((c) => (
                       <button
@@ -512,10 +567,10 @@ export function GameClient() {
         </div>
       )}
 
-      {/* Right panel — selected tree */}
+      {/* Right panel — selected tree, icon actions */}
       {selectedTree && (
         <aside className="absolute inset-x-2 bottom-28 z-20 sm:inset-x-auto sm:bottom-auto sm:right-3 sm:top-20 sm:w-80">
-          <Panel title={`${selectedSpecies?.name ?? "Tree"} ${selectedSpecies?.banglaName ? `· ${selectedSpecies.banglaName}` : ""}`} onClose={() => setSelectedTree(null)}>
+          <Panel title={selectedSpecies?.name ?? "Tree"} onClose={() => setSelectedTree(null)}>
             <div className="space-y-2 text-sm">
               <p>
                 <span className="font-semibold">{selectedTree.stageName ?? `Stage ${selectedTree.growthStage}`}</span>
@@ -523,7 +578,7 @@ export function GameClient() {
                 {selectedTree.healthLabel ?? (selectedTree.isAlive ? "Healthy" : "Dead")}
                 {selectedTree.diseaseStatus !== "none" && (
                   <span className="ml-1 rounded-full bg-yellow-100 px-2 py-0.5 text-xs font-semibold text-yellow-800">
-                    Sick: {selectedTree.diseaseStatus}
+                    {selectedTree.diseaseStatus}
                   </span>
                 )}
               </p>
@@ -536,39 +591,35 @@ export function GameClient() {
                 <Bar value={selectedTree.waterLevel} color="#3a7bd5" />
               </div>
               <div>
-                <div className="flex justify-between text-xs"><span>Nutrition</span><span>{Math.round(selectedTree.nutritionLevel)}%</span></div>
+                <div className="flex justify-between text-xs"><span>Food</span><span>{Math.round(selectedTree.nutritionLevel)}%</span></div>
                 <Bar value={selectedTree.nutritionLevel} color="#c9a227" />
               </div>
               <div>
                 <div className="flex justify-between text-xs"><span>Growth</span><span>{Math.round(selectedTree.growthProgress)}%</span></div>
                 <Bar value={selectedTree.growthProgress} color="#2e7d4f" />
               </div>
-              <p className="text-xs text-muted">
-                {selectedTree.totalCareActions} care actions · planted {new Date(selectedTree.plantedAt).toLocaleDateString()}
-                {selectedSpecies ? ` · ${selectedSpecies.growthDurationDays} days to mature · +${selectedSpecies.xpReward} XP at maturity` : ""}
-              </p>
               <div className="grid grid-cols-3 gap-2 pt-1">
-                <button disabled={busy} onClick={() => startCare("water")} className="flex flex-col items-center gap-1 rounded-xl bg-blue-100 px-2 py-2 font-semibold text-blue-900 disabled:opacity-50">
-                  <Droplets className="h-5 w-5" /> Water
+                <button disabled={busy} onClick={() => startCare("water")} title="Water — fetch from the pond first" aria-label="Water" className="flex flex-col items-center gap-1 rounded-xl bg-blue-100 px-2 py-2 font-semibold text-blue-900 disabled:opacity-50">
+                  <Droplets className="h-5 w-5" />
                 </button>
-                <button disabled={busy} onClick={() => startCare("fertilize")} className="flex flex-col items-center gap-1 rounded-xl bg-amber-100 px-2 py-2 font-semibold text-amber-900 disabled:opacity-50">
-                  <FlaskConical className="h-5 w-5" /> Fertilize
+                <button disabled={busy} onClick={() => startCare("fertilize")} title="Fertilize" aria-label="Fertilize" className="flex flex-col items-center gap-1 rounded-xl bg-amber-100 px-2 py-2 font-semibold text-amber-900 disabled:opacity-50">
+                  <FlaskConical className="h-5 w-5" />
                 </button>
-                <button disabled={busy} onClick={() => startCare("inspect")} className="flex flex-col items-center gap-1 rounded-xl bg-slate-100 px-2 py-2 font-semibold text-slate-800 disabled:opacity-50">
-                  <Eye className="h-5 w-5" /> Inspect
+                <button disabled={busy} onClick={() => startCare("inspect")} title="Inspect" aria-label="Inspect" className="flex flex-col items-center gap-1 rounded-xl bg-slate-100 px-2 py-2 font-semibold text-slate-800 disabled:opacity-50">
+                  <Eye className="h-5 w-5" />
                 </button>
-                <button disabled={busy || selectedTree.diseaseStatus === "none"} onClick={() => startCare("treat")} className="flex flex-col items-center gap-1 rounded-xl bg-rose-100 px-2 py-2 font-semibold text-rose-900 disabled:opacity-50">
-                  <Stethoscope className="h-5 w-5" /> Treat
+                <button disabled={busy || selectedTree.diseaseStatus === "none"} onClick={() => startCare("treat")} title="Treat" aria-label="Treat" className="flex flex-col items-center gap-1 rounded-xl bg-rose-100 px-2 py-2 font-semibold text-rose-900 disabled:opacity-50">
+                  <Stethoscope className="h-5 w-5" />
                 </button>
-                <button disabled={busy} onClick={() => startCare("prune")} className="flex flex-col items-center gap-1 rounded-xl bg-green-100 px-2 py-2 font-semibold text-green-900 disabled:opacity-50">
-                  <Scissors className="h-5 w-5" /> Prune
+                <button disabled={busy} onClick={() => startCare("prune")} title="Prune" aria-label="Prune" className="flex flex-col items-center gap-1 rounded-xl bg-green-100 px-2 py-2 font-semibold text-green-900 disabled:opacity-50">
+                  <Scissors className="h-5 w-5" />
                 </button>
-                <button disabled={busy} onClick={() => startCare("harvest")} className="flex flex-col items-center gap-1 rounded-xl bg-orange-100 px-2 py-2 font-semibold text-orange-900 disabled:opacity-50">
-                  <Apple className="h-5 w-5" /> Harvest
+                <button disabled={busy} onClick={() => startCare("harvest")} title="Harvest & sell fruit" aria-label="Harvest and sell" className="flex flex-col items-center gap-1 rounded-xl bg-orange-100 px-2 py-2 font-semibold text-orange-900 disabled:opacity-50">
+                  <Apple className="h-5 w-5" />
                 </button>
               </div>
               <p className="text-xs text-muted">
-                {busy ? "Your character is walking over…" : "Tap an action — your character walks to the tree and does it. Growth is never instant: the server decides the next stage."}
+                {busy ? "Working…" : "Growth is decided by the server — never instant."}
               </p>
             </div>
           </Panel>
@@ -578,11 +629,9 @@ export function GameClient() {
       {/* Seed picker when a plot is selected */}
       {selectedPlot && seedPickerOpen && (
         <div className="absolute inset-x-2 bottom-28 z-30 mx-auto max-w-md sm:bottom-24">
-          <Panel title={`Plant on this plot (${selectedPlot.x}, ${selectedPlot.z})`} onClose={() => { setSelectedPlot(null); setSeedPickerOpen(false); }}>
+          <Panel title="Plant" onClose={() => { setSelectedPlot(null); setSeedPickerOpen(false); }}>
             {seedLines.length === 0 && (
-              <p className="text-sm text-muted">
-                No seeds in your inventory. Buy seeds from the shop first.
-              </p>
+              <p className="text-sm text-muted">No seeds — buy some in the shop.</p>
             )}
             <div className="grid grid-cols-2 gap-2">
               {seedLines.map((line) => {
@@ -594,22 +643,58 @@ export function GameClient() {
                     onClick={() => chooseSpeciesForPlot(sp?.id ?? speciesIdFromSeedKey(line.itemKey))}
                     className="rounded-xl bg-forest-mint p-3 text-left hover:bg-forest/10 disabled:opacity-50"
                   >
-                    <p className="font-semibold">{sp?.name ?? line.item?.name ?? line.itemKey} {sp?.banglaName ? `· ${sp.banglaName}` : ""}</p>
-                    <p className="text-xs text-muted">
-                      ×{line.quantity} · {sp ? `${sp.growthDurationDays} days · +${sp.xpReward} XP` : ""}
+                    <p className="flex items-center gap-1 font-semibold">
+                      <Sprout className="h-4 w-4 text-forest-fresh" /> {sp?.name ?? line.item?.name ?? line.itemKey}
                     </p>
+                    <p className="text-xs text-muted">×{line.quantity}</p>
                   </button>
                 );
               })}
             </div>
             <button onClick={() => setPanel("shop")} className="mt-3 inline-flex items-center gap-1 rounded-full bg-forest px-3 py-1.5 text-xs font-semibold text-cream">
-              <ShoppingBag className="h-3 w-3" /> Open shop
+              <ShoppingBag className="h-3 w-3" /> Shop
             </button>
           </Panel>
         </div>
       )}
 
-      {/* Bottom bar — seeds + tools */}
+      {/* City-name prompt — once, when the settlement reaches town stage */}
+      {cityPromptOpen && (
+        <div className="absolute inset-x-2 bottom-28 z-30 mx-auto max-w-md sm:bottom-24">
+          <Panel
+            title="Name your city"
+            onClose={() => {
+              setCityPromptOpen(false);
+              setCityDismissed(true);
+            }}
+          >
+            <div className="flex items-center gap-2">
+              <Building2 className="h-5 w-5 shrink-0 text-forest" />
+              <input
+                value={cityInput}
+                onChange={(e) => setCityInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") saveCityName();
+                }}
+                placeholder="City name…"
+                maxLength={24}
+                autoFocus
+                className="min-w-0 flex-1 rounded-xl border px-3 py-2 text-sm outline-none focus:border-forest"
+              />
+              <button
+                onClick={saveCityName}
+                disabled={!cityInput.trim()}
+                aria-label="Save city name"
+                className="rounded-full bg-forest p-2.5 text-cream disabled:opacity-50"
+              >
+                <Check className="h-4 w-4" />
+              </button>
+            </div>
+          </Panel>
+        </div>
+      )}
+
+      {/* Bottom bar — icons only */}
       <footer className="absolute inset-x-0 bottom-0 z-20">
         <div className="mx-auto flex max-w-3xl items-center gap-2 overflow-x-auto px-2 pb-2 sm:justify-center">
           {seedLines.slice(0, 5).map((line) => {
@@ -620,31 +705,24 @@ export function GameClient() {
                 onClick={() => {
                   sfx.click();
                   setSeedPickerOpen(true);
-                  toast(`Tap a brown plot to plant ${sp?.name ?? line.item?.name ?? "a seed"}.`);
+                  toast(`Tap a dry plot to plant ${sp?.name ?? "a seed"}.`);
                 }}
+                title={sp?.name ?? "Seed"}
+                aria-label={`Plant ${sp?.name ?? "seed"}`}
                 className="flex shrink-0 items-center gap-1.5 rounded-full bg-white/95 px-3 py-2 text-xs font-semibold text-forest-deep shadow"
               >
-                <Sprout className="h-4 w-4 text-forest-fresh" /> {sp?.name ?? line.item?.name ?? "Seed"} ×{line.quantity}
+                <Sprout className="h-4 w-4 text-forest-fresh" /> ×{line.quantity}
               </button>
             );
           })}
-          <button onClick={() => setPanel("shop")} className="flex shrink-0 items-center gap-1.5 rounded-full bg-forest px-3 py-2 text-xs font-semibold text-cream shadow">
-            <ShoppingBag className="h-4 w-4" /> Shop
+          <button onClick={() => setPanel("shop")} aria-label="Shop" title="Shop" className="flex shrink-0 items-center gap-1.5 rounded-full bg-forest px-3 py-2 text-xs font-semibold text-cream shadow">
+            <ShoppingBag className="h-4 w-4" />
           </button>
-          <button onClick={() => setPanel("leaderboard")} className="flex shrink-0 items-center gap-1.5 rounded-full bg-white/95 px-3 py-2 text-xs font-semibold text-forest-deep shadow">
-            <Leaf className="h-4 w-4 text-forest-fresh" /> Ranks
+          <button onClick={() => setPanel("leaderboard")} aria-label="Leaderboard" title="Leaderboard" className="flex shrink-0 items-center gap-1.5 rounded-full bg-white/95 px-3 py-2 text-xs font-semibold text-forest-deep shadow">
+            <Trophy className="h-4 w-4 text-forest-fresh" />
           </button>
-          <Link href="/map" className="flex shrink-0 items-center gap-1.5 rounded-full bg-white/95 px-3 py-2 text-xs font-semibold text-forest-deep shadow">
-            Map
-          </Link>
-          <Link href="/families" className="flex shrink-0 items-center gap-1.5 rounded-full bg-white/95 px-3 py-2 text-xs font-semibold text-forest-deep shadow">
-            Families
-          </Link>
-          <Link href="/profile" className="flex shrink-0 items-center gap-1.5 rounded-full bg-white/95 px-3 py-2 text-xs font-semibold text-forest-deep shadow">
-            Profile
-          </Link>
           <span className="hidden shrink-0 items-center gap-1 rounded-full bg-forest-deep/80 px-3 py-2 text-xs text-cream sm:flex">
-            Level {levelForXp(user.xp)} · {user.xp} XP
+            <Leaf className="h-3 w-3" /> {livingTrees} · {greenPercent(livingTrees)}% green
           </span>
         </div>
       </footer>
@@ -663,7 +741,7 @@ export function GameClient() {
 
       {busy && (
         <div className="pointer-events-none absolute bottom-20 left-1/2 z-30 -translate-x-1/2 rounded-full bg-black/60 px-3 py-1 text-xs text-white">
-          {charAction === "walking" ? "Walking over…" : charAction === "watering" ? "Watering…" : charAction === "digging" ? "Digging…" : charAction === "planting" ? "Planting…" : charAction === "treating" ? "Treating…" : "Working…"}
+          {charAction === "walking" ? "Walking…" : charAction === "fetching" ? "Fetching water…" : charAction === "watering" ? "Watering…" : charAction === "digging" ? "Digging…" : charAction === "planting" ? "Planting…" : charAction === "treating" ? "Treating…" : "Working…"}
         </div>
       )}
 

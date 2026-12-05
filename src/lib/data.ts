@@ -68,7 +68,7 @@ import {
   type GameTreeState,
 } from "./game-engine";
 import { DEMO_REGIONS, type DemoSpecies, type DemoTree } from "./demo";
-import { emptyAvatar, nextId, store, type AvatarView } from "./store";
+import { emptyAvatar, ensureDemoGuest, nextId, store, type AvatarView } from "./store";
 
 // ---------------------------------------------------------------------------
 // Public view types
@@ -916,6 +916,7 @@ export async function plantTree(
     return attachLabels(toTreeView(rec, species, species.id));
   }
 
+  ensureDemoGuest(userId);
   const user = store.users.find((u) => u.id === userId);
   if (!user) throw new Error(`User not found: ${userId}`);
   const seedKey = `seed:${species.id}`;
@@ -1170,6 +1171,77 @@ export async function registerUser(
   return { ...toPublicUser(user), profile };
 }
 
+/**
+ * Create a guest player — no email, no password, no login screen. The guest
+ * gets a random id, starter seeds and 100 Green Points, exactly like a new
+ * registered user. The id is carried in the session JWT, so a returning
+ * guest is the same player; in demo mode ensureDemoGuest() rebuilds the
+ * record on any server instance from the id alone.
+ */
+export async function createGuestUser(): Promise<UserWithProfile> {
+  const id = `guest-${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
+  const email = `${id}@guest.local`;
+  const password = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2) + "7x";
+  const passwordHash = await hashPassword(password);
+
+  if (await useDb()) {
+    const created = await new User({
+      name: "Guest",
+      email,
+      passwordHash,
+      role: "user",
+      xp: 0,
+      greenPoints: 100,
+    }).save();
+    const rec = clean<Record<string, any>>(created);
+    const userId = String(rec._id ?? rec.id ?? "");
+    const profileRec = await new PlayerProfile({
+      user: userId,
+      displayName: "Guest",
+      characterName: "Guest",
+      avatar: emptyAvatar(),
+    }).save();
+    await new PlayerLand({ user: userId, division: "Dhaka" }).save();
+    const starterItems = clean<Record<string, any>[]>(
+      await Item.find({ key: { $in: STARTER_SEEDS.map((s) => s.itemKey) } } as any).lean(),
+    );
+    for (const seed of STARTER_SEEDS) {
+      const item = starterItems.find((i) => String(i.key ?? "") === seed.itemKey);
+      if (!item) continue;
+      await new Inventory({
+        user: userId,
+        item: String(item._id ?? item.id ?? ""),
+        quantity: seed.quantity,
+      }).save();
+    }
+    return {
+      ...toPublicUser(rec),
+      profile: toProfileView(clean<Record<string, any>>(profileRec)),
+    };
+  }
+
+  const user = {
+    id,
+    name: "Guest",
+    email,
+    role: "user" as const,
+    xp: 0,
+    greenPoints: 100,
+    passwordHash,
+  };
+  store.users.push(user);
+  const profile = {
+    userId: id,
+    displayName: "Guest",
+    characterName: "Guest",
+    avatar: emptyAvatar(),
+  };
+  store.profiles[id] = profile;
+  store.lands.push({ id: nextId("land"), userId: id, division: "Dhaka" });
+  store.inventory[id] = STARTER_SEEDS.map((s) => ({ ...s }));
+  return { ...toPublicUser(user), profile };
+}
+
 export async function authenticateUser(
   emailOrInput: string | LoginInput,
   password?: string,
@@ -1208,6 +1280,7 @@ export async function getUserById(id: string): Promise<UserWithProfile | null> {
     }
     return { ...toPublicUser(user), profile };
   }
+  ensureDemoGuest(id);
   const user = store.users.find((u) => u.id === id);
   if (!user) return null;
   const profile =
@@ -1302,6 +1375,7 @@ export async function getInventory(userId: string): Promise<InventoryView[]> {
       };
     });
   }
+  ensureDemoGuest(userId);
   return clean<InventoryView[]>(
     (store.inventory[userId] ?? []).map((line) => ({
       ...line,
@@ -1355,6 +1429,7 @@ export async function buyItem(
   }
   const shopItem = DEMO_SHOP.find((i) => i.itemKey === itemKey);
   if (!shopItem) throw new Error(`Unknown item: ${itemKey}`);
+  ensureDemoGuest(userId);
   const user = store.users.find((u) => u.id === userId);
   if (!user) throw new Error(`User not found: ${userId}`);
   if (user.greenPoints < shopItem.price) {
@@ -1391,6 +1466,7 @@ export async function awardXp(
     if (!user) throw new Error(`User not found: ${userId}`);
     return user.xp ?? 0;
   }
+  ensureDemoGuest(userId);
   const user = store.users.find((u) => u.id === userId);
   if (!user) throw new Error(`User not found: ${userId}`);
   if (amount > 0) {

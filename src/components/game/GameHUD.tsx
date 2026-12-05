@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import {
   Bell,
+  Building2,
   Coins,
   Droplets,
   Leaf,
@@ -17,6 +18,7 @@ import {
   ListChecks,
   X,
   Navigation,
+  Trophy,
 } from "lucide-react";
 import type { Family, GameStats, GameUser, LeaderboardEntry, Mission, Region, Weather } from "./types";
 import { levelForXp, xpIntoLevel } from "./types";
@@ -33,6 +35,7 @@ export function TopBar({
   user,
   stats,
   seedCount,
+  cityName,
   muted,
   night,
   follow,
@@ -44,13 +47,14 @@ export function TopBar({
   user: GameUser;
   stats: GameStats | null;
   seedCount: number;
+  cityName: string | null;
   muted: boolean;
   night: boolean;
   follow: boolean;
   onToggleMute: () => void;
   onToggleNight: () => void;
   onToggleFollow: () => void;
-  onOpenPanel: (panel: "missions" | "family" | "map" | "leaderboard" | "notifications") => void;
+  onOpenPanel: (panel: "missions" | "leaderboard" | "notifications" | "shop") => void;
 }) {
   const level = levelForXp(user.xp);
   return (
@@ -60,11 +64,16 @@ export function TopBar({
           {user.name.charAt(0).toUpperCase()}
         </span>
         <div className="leading-tight">
-          <p className="text-sm font-bold">{user.name}</p>
-          <p className="flex items-center gap-1 text-[11px] text-cream/80">
-            <Star className="h-3 w-3" /> Level {level} · {xpIntoLevel(user.xp)}/200 XP
+          <p className="flex items-center gap-1 text-sm font-bold">
+            <Star className="h-3 w-3" /> {level}
           </p>
+          <p className="text-[11px] text-cream/80">{xpIntoLevel(user.xp)}/200 XP</p>
         </div>
+        {cityName && (
+          <span className="ml-1 flex items-center gap-1 rounded-full bg-white/15 px-2 py-1 text-xs font-semibold" title="Your city">
+            <Building2 className="h-3.5 w-3.5" /> {cityName}
+          </span>
+        )}
         <div className="ml-1 hidden items-center gap-3 text-sm sm:flex">
           <span className="flex items-center gap-1" title="Green Points">
             <Coins className="h-4 w-4 text-yellow-300" /> {user.greenPoints}
@@ -78,17 +87,14 @@ export function TopBar({
         </div>
       </div>
       <div className="pointer-events-auto flex flex-wrap justify-end gap-1.5">
-        <button onClick={() => onOpenPanel("notifications")} className="rounded-full bg-white/90 p-2 shadow" aria-label="Notifications">
+        <button onClick={() => onOpenPanel("notifications")} className="rounded-full bg-white/90 p-2 shadow" aria-label="Notifications" title="Notifications">
           <Bell className="h-4 w-4 text-forest-deep" />
         </button>
-        <button onClick={() => onOpenPanel("missions")} className="rounded-full bg-white/90 p-2 shadow sm:hidden" aria-label="Missions">
+        <button onClick={() => onOpenPanel("missions")} className="rounded-full bg-white/90 p-2 shadow" aria-label="Missions" title="Missions">
           <ListChecks className="h-4 w-4 text-forest-deep" />
         </button>
-        <button onClick={() => onOpenPanel("family")} className="rounded-full bg-white/90 p-2 shadow sm:hidden" aria-label="Tree Family">
-          <Users className="h-4 w-4 text-forest-deep" />
-        </button>
-        <button onClick={() => onOpenPanel("map")} className="rounded-full bg-white/90 p-2 shadow sm:hidden" aria-label="Bangladesh map">
-          <MapIcon className="h-4 w-4 text-forest-deep" />
+        <button onClick={() => onOpenPanel("leaderboard")} className="rounded-full bg-white/90 p-2 shadow" aria-label="Leaderboard" title="Leaderboard">
+          <Trophy className="h-4 w-4 text-forest-deep" />
         </button>
         <button onClick={onToggleFollow} className={`rounded-full p-2 shadow ${follow ? "bg-forest text-cream" : "bg-white/90"}`} aria-label="Follow character" title="Follow character">
           <Navigation className="h-4 w-4" />

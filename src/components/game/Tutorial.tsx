@@ -1,38 +1,33 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Sprout, Droplets, Heart, Star, Users, ArrowRight } from "lucide-react";
+import { Sprout, Droplets, Apple, Building2, Sun, ArrowRight } from "lucide-react";
 
 const STEPS = [
   {
-    icon: Sprout,
-    title: "Welcome to Green City",
-    text: "You start with a dry, barren plot in Bangladesh. Your job: turn it green, one tree at a time.",
+    icon: Sun,
+    title: "A desert",
+    text: "Hot sun, dry land. You have a few seeds.",
   },
   {
     icon: Sprout,
-    title: "Your first seed",
-    text: "You already have mango and guava seeds in your inventory (bottom bar). Tap any brown plot in the 3D world to plant.",
+    title: "Plant",
+    text: "Tap a dry plot, pick a seed, plant it.",
   },
   {
     icon: Droplets,
-    title: "Plant, then water",
-    text: "Choose a species, plant the seed, then tap your tree and press Water. Your character walks over and waters it.",
+    title: "Water",
+    text: "Fetch water from the pond, then water your tree.",
   },
   {
-    icon: Heart,
-    title: "Watch its health",
-    text: "Trees need water and nutrition. Green leaves mean healthy — yellow or brown means it needs care. Neglected trees can die.",
+    icon: Apple,
+    title: "Harvest & sell",
+    text: "Fruit sells for coins. Coins buy more seeds.",
   },
   {
-    icon: Star,
-    title: "Earn XP & Green Points",
-    text: "Healthy trees earn XP. Planting gives +20 XP, a mature tree +150 XP. Spend Green Points in the shop for more seeds and medicine.",
-  },
-  {
-    icon: Users,
-    title: "Grow together",
-    text: "Join a Tree Family, visit friends' gardens, and push your region — then all of Bangladesh — greener.",
+    icon: Building2,
+    title: "A city grows",
+    text: "Keep trees alive — people come. Name your city.",
   },
 ];
 

@@ -207,6 +207,41 @@ export function nextId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${idCounter.toString(36)}`;
 }
 
+/**
+ * Re-create a guest user in this server instance's demo store, with starter
+ * seeds, when only their id is known (e.g. from a JWT issued by another
+ * serverless instance). Guests are identified by ids starting with "guest-".
+ * No-op for other users, for existing guests, and in MongoDB mode (where the
+ * guest is a real persisted user). Demo-mode trees are still per-instance;
+ * real persistence needs MongoDB.
+ */
+export function ensureDemoGuest(userId: string): void {
+  if (!userId.startsWith("guest-")) return;
+  if (store.users.some((u) => u.id === userId)) return;
+  store.users.push({
+    id: userId,
+    name: "Guest",
+    email: `${userId}@guest.local`,
+    role: "user",
+    xp: 0,
+    greenPoints: 100,
+    passwordHash: DEMO_PASSWORD_HASH,
+  });
+  store.profiles[userId] = {
+    userId,
+    displayName: "Guest",
+    characterName: "Guest",
+    avatar: emptyAvatar(),
+  };
+  store.lands.push({ id: nextId("land"), userId, division: "Dhaka" });
+  store.inventory[userId] = [
+    { itemKey: "seed:mango", quantity: 3 },
+    { itemKey: "seed:guava", quantity: 2 },
+    { itemKey: "fertilizer", quantity: 1 },
+    { itemKey: "medicine-antifungal", quantity: 1 },
+  ];
+}
+
 /** Restore the store to its seed state. Used only in tests. */
 export function resetStore(): void {
   Object.assign(store, freshStore());
